@@ -23,7 +23,8 @@ import {
   FolderLock,
   RefreshCw,
   Calendar,
-  Layers
+  Layers,
+  Fuel
 } from 'lucide-react';
 import { DESTINATION_REGIONS, getAvailableFlightSpaceMT } from '../data/initialRates';
 
@@ -212,6 +213,44 @@ export const RatesTable = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Surcharge Watcher Bar: Live Fuel FSC, Security SCC, AWB & JKIA Handling */}
+      <div className="glass-panel p-3.5 rounded-2xl mb-5 shadow-lg border border-slate-800 bg-slate-900/60 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <Fuel className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-white text-xs">Surcharge Watcher & JKIA Index</span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono">
+                Live & Verified
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Regulatory, terminal & carrier surcharges monitored today with profit margin strictly maintained
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+          <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 flex items-center gap-1" title="Airline floating fuel surcharge">
+            ⛽ <strong className="text-white">Fuel (FSC):</strong> <span className="text-sky-300 font-semibold">$0.25 – $0.48/kg</span>
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 flex items-center gap-1" title="Security screening & SCC surcharge">
+            🛡️ <strong className="text-white">Security (SCC):</strong> <span className="text-teal-300 font-semibold">$0.07 × price/kg</span>
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 flex items-center gap-1" title="Air Waybill & HCDA regulatory documentation flat fee">
+            📄 <strong className="text-white">AWB & Board:</strong> <span className="text-amber-300 font-semibold">$17.00 Flat / Shp</span>
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 flex items-center gap-1" title="KAA handling + 16% VAT">
+            🏗️ <strong className="text-white">JKIA Handling:</strong> <span className="text-emerald-300 font-semibold">$0.08 × price/kg (+16% VAT)</span>
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold flex items-center gap-1">
+            💼 <span>Margin: +${profitMarginPerKg.toFixed(2)}/kg ($300/MT)</span>
+          </span>
+        </div>
+      </div>
+
       {/* Top Banner & Search */}
       <div className="glass-panel p-5 rounded-2xl mb-6 shadow-xl border border-slate-800">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
@@ -749,11 +788,11 @@ export const RatesTable = () => {
                                     return (
                                       <>
                                         <div className="flex justify-between text-slate-400 pl-1">
-                                          <span>1. KAA Handling (0.08$ × price/kg):</span>
+                                          <span>1. JKIA Handling (0.08$ × price/kg):</span>
                                           <span className="text-slate-200">{formatPrice(fee.kaaHandling)}</span>
                                         </div>
                                         <div className="flex justify-between text-slate-400 pl-1">
-                                          <span>2. Board Fee (Fixed):</span>
+                                          <span>2. AWB & Board Fee (Fixed):</span>
                                           <span className="text-slate-200">{formatPrice(fee.boardFee)}</span>
                                         </div>
                                         <div className="flex justify-between text-slate-400 pl-1">

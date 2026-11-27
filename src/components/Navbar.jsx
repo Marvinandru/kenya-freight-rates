@@ -17,11 +17,14 @@ import {
   FolderLock,
   User,
   LogOut,
-  ShieldCheck
+  ShieldCheck,
+  Database
 } from 'lucide-react';
 
 export const Navbar = () => {
   const { 
+    isSupabaseConnected,
+    isSyncing,
     lastUpdated, 
     refreshToToday,
     isRefreshing,
@@ -64,6 +67,16 @@ export const Navbar = () => {
           </div>
 
           <div className="flex items-center gap-3 text-[11px]">
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono border ${
+              isSupabaseConnected 
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' 
+                : isSyncing 
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' 
+                : 'bg-slate-800 text-slate-400 border-slate-700'
+            }`}>
+              <Database className="w-3 h-3 text-emerald-400" />
+              {isSupabaseConnected ? 'Supabase DB Live' : isSyncing ? 'Connecting DB...' : 'Local Cache Mode'}
+            </span>
             <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-emerald-400" />
               Verified Airline Spot Space

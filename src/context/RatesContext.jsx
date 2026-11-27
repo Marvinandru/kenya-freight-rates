@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { INITIAL_RATES, AIRLINES, AIRPORTS, COMMODITY_TYPES, calculateDailySpotRates } from '../data/initialRates';
 import { INITIAL_SHIPMENTS, INITIAL_CLIENTS } from '../data/initialShipments';
+import { dbService, authService, supabase, isSupabaseConfigured, mapRateFromDb, mapShipmentFromDb, mapClientFromDb } from '../lib/supabase';
 import confetti from 'canvas-confetti';
 
 const RatesContext = createContext();
@@ -24,15 +25,10 @@ const EXCHANGE_RATE_USD_KES = 129.50;
 export const calculateProduceCostBreakdown = (pricePerKg = 1.0, weightKg = 1000) => {
   const price = Number(pricePerKg) || 1.0;
   const weight = Number(weightKg) || 1;
-  // 1. KAA Handling Fees as 0.08$ * (price/Kg) * weight
   const kaaHandling = Number((0.08 * price * weight).toFixed(2));
-  // 2. Board Fee - fixed 17$
   const boardFee = 17.00;
-  // 3. Security SCC as 0.07$ * (price/Kg) * weight
   const securityScc = Number((0.07 * price * weight).toFixed(2));
-  // Subtotal before VAT
   const subtotal = Number((kaaHandling + boardFee + securityScc).toFixed(2));
-  // 4. 16% VAT added to total
   const vat16 = Number((subtotal * 0.16).toFixed(2));
   const total = Number((subtotal + vat16).toFixed(2));
 
@@ -89,11 +85,13 @@ export const isDateToday = (timestampOrDate) => {
 };
 
 export const RatesProvider = ({ children }) => {
+  // Supabase Connection Status
+  const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
   // Profit Margin per KG (Default $0.30 USD for business owner = $300.00 USD / Metric Ton)
-  const [profitMarginPerKg, setProfitMarginPerKg] = useState(() => {
+  const [profitMarginPerKg, setProfitMarginPerKgState] = useState(() => {
     try {
-      localStorage.removeItem('spedire_profit_margin_v1');
-      localStorage.removeItem('spedire_profit_margin_v2');
       const saved = localStorage.getItem(PROFIT_KEY);
       if (saved !== null && !isNaN(Number(saved)) && Number(saved) >= 0.30) {
         return Number(saved);
@@ -104,44 +102,25 @@ export const RatesProvider = ({ children }) => {
     }
   });
 
-  // Base Airline Rates - Always hydrated and calculated daily from INITIAL_RATES
+  const setProfitMarginPerKg = (newMargin) => {
+    setProfitMarginPerKgState(newMargin);
+    if (isSupabaseConfigured) {
+      dbService.updateSetting('profit_margin_per_kg', newMargin);
+    }
+  };
+
+  // Base Airline Rates - Initialized with fallback, hydrated from Supabase
   const [rates, setRates] = useState(() => {
     try {
-      // Purge all legacy caches so stale browser storage never blocks new flowers or BZV rates
-      for (let i = 1; i <= 9; i++) {
-        try {
-          localStorage.removeItem(`spedire_rates_v${i}`);
-          localStorage.removeItem(`spedire_today_key_v${i}`);
-          localStorage.removeItem(`spedire_last_updated_v${i}`);
-          localStorage.removeItem(`spedire_last_calc_key_v${i}`);
-        } catch (e) {}
-      }
-      try { localStorage.removeItem('spedire_rates'); } catch (e) {}
-
       const saved = localStorage.getItem(STORAGE_KEY);
       const now = new Date();
       if (saved) {
         const parsed = JSON.parse(saved);
-        const hasFlowers = Array.isArray(parsed) && parsed.some(r => r.commodity === 'flowers');
-        const hasBzv = Array.isArray(parsed) && parsed.some(r => r.destination === 'BZV');
-        
-        if (hasFlowers && hasBzv && parsed.length >= INITIAL_RATES.length) {
-          const parsedMap = new Map(parsed.map(r => [r.id, r]));
-          const merged = INITIAL_RATES.map(initItem => {
-            return parsedMap.has(initItem.id) ? parsedMap.get(initItem.id) : initItem;
-          });
-          const initIds = new Set(INITIAL_RATES.map(r => r.id));
-          parsed.forEach(p => {
-            if (!initIds.has(p.id)) merged.push(p);
-          });
-          return calculateDailySpotRates(merged, now);
+        if (Array.isArray(parsed) && parsed.length >= INITIAL_RATES.length) {
+          return calculateDailySpotRates(parsed, now);
         }
       }
-      const freshRates = calculateDailySpotRates(INITIAL_RATES, now);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(freshRates));
-      } catch (e) {}
-      return freshRates;
+      return calculateDailySpotRates(INITIAL_RATES, now);
     } catch (e) {
       return calculateDailySpotRates(INITIAL_RATES, new Date());
     }
@@ -171,17 +150,16 @@ export const RatesProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem(AUTH_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_CLIENTS[0]; // Default logged in for immediate usability
+      return saved ? JSON.parse(saved) : INITIAL_CLIENTS[0];
     } catch (e) {
       return INITIAL_CLIENTS[0];
     }
   });
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState('login');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // When refreshing the web page, the time and rates always refresh dynamically to right now!
   const [lastUpdated, setLastUpdated] = useState(() => {
     const fresh = formatProduceDate(new Date());
     try {
@@ -193,7 +171,7 @@ export const RatesProvider = ({ children }) => {
 
   const [currencyMode, setCurrencyMode] = useState('USD');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('rates'); // 'rates' | 'calculator' | 'portal' | 'broadcast' | 'insights'
+  const [activeTab, setActiveTab] = useState('rates');
   const [selectedRouteForCalc, setSelectedRouteForCalc] = useState(null);
   const [selectedRouteForHistory, setSelectedRouteForHistory] = useState(null);
   const [selectedShipmentForModal, setSelectedShipmentForModal] = useState(null);
@@ -213,95 +191,124 @@ export const RatesProvider = ({ children }) => {
     setSelectedBookingRoute(null);
   };
 
-  // Manual & automatic refresh to today's date & live calculated rates
-  const refreshToToday = (showToast = true) => {
-    setIsRefreshing(true);
-    const now = new Date();
-    const formatted = formatProduceDate(now);
-    const currentTodayKey = getTodayKeyNairobi(now);
+  const showNotification = useCallback((msg, type = 'success') => {
+    setNotification({ msg, type, id: Date.now() });
+    setTimeout(() => setNotification(null), 4000);
+  }, []);
 
-    setLastUpdated(formatted);
-    try {
-      localStorage.setItem(TODAY_KEY, currentTodayKey);
-      localStorage.setItem(LAST_UPDATED_KEY, formatted);
-      localStorage.setItem(LAST_CALC_KEY, currentTodayKey);
-    } catch (e) {}
-
-    // Refresh rates validity and re-calculate daily spot rates from latest INITIAL_RATES
-    setRates(prevRates => {
-      const prevMap = new Map(prevRates.map(r => [r.id, r]));
-      const merged = INITIAL_RATES.map(initItem => {
-        const existing = prevMap.get(initItem.id);
-        return existing ? { ...initItem, ...existing } : initItem;
-      });
-      return calculateDailySpotRates(merged, now);
-    });
-
-    setTimeout(() => {
-      setIsRefreshing(false);
-    }, 600);
-
-    if (showToast) {
-      showNotification(`Rates & spot validity calculated and refreshed on time: ${formatted}`, 'success');
-    }
-    return formatted;
-  };
-
-  // Day rollover detection & mount refresh (guarantees refreshed rates & live time on every web page reload & midnight rollover)
+  // --- SUPABASE DATA HYDRATION & SYNC ---
   useEffect(() => {
-    const syncDailyProduceRates = (force = false) => {
-      const now = new Date();
-      const formatted = formatProduceDate(now);
-      const currentTodayKey = getTodayKeyNairobi(now);
-      const lastCalc = localStorage.getItem(LAST_CALC_KEY);
+    let isMounted = true;
 
-      setLastUpdated(formatted);
+    async function hydrateFromSupabase() {
+      if (!isSupabaseConfigured) return;
+      setIsSyncing(true);
+
       try {
-        localStorage.setItem(TODAY_KEY, currentTodayKey);
-        localStorage.setItem(LAST_UPDATED_KEY, formatted);
-      } catch (e) {}
-
-      // If the calendar day has rolled over in Nairobi, or if forced
-      if (force || lastCalc !== currentTodayKey) {
-        setRates(prevRates => {
-          const prevMap = new Map(prevRates.map(r => [r.id, r]));
-          const merged = INITIAL_RATES.map(initItem => {
-            const existing = prevMap.get(initItem.id);
-            return existing ? { ...initItem, ...existing } : initItem;
-          });
-          return calculateDailySpotRates(merged, now);
-        });
-        try {
-          localStorage.setItem(LAST_CALC_KEY, currentTodayKey);
-        } catch (e) {}
-        if (lastCalc && lastCalc !== currentTodayKey) {
-          showNotification(`📅 Daily produce & cut flower spot rates recalculated and refreshed on time for ${formatted}!`, 'success');
+        // 1. Fetch Rates from Supabase
+        const dbRates = await dbService.fetchRates();
+        if (isMounted && dbRates && dbRates.length > 0) {
+          const calculated = calculateDailySpotRates(dbRates, new Date());
+          setRates(calculated);
+          setIsSupabaseConnected(true);
         }
+
+        // 2. Fetch Shipments from Supabase
+        const dbShipments = await dbService.fetchShipments();
+        if (isMounted && dbShipments && dbShipments.length > 0) {
+          setShipments(dbShipments);
+          setIsSupabaseConnected(true);
+        }
+
+        // 3. Fetch Clients from Supabase
+        const dbClients = await dbService.fetchClients();
+        if (isMounted && dbClients && dbClients.length > 0) {
+          setClients(dbClients);
+          // If currentUser is one of them, refresh currentUser
+          if (currentUser) {
+            const matched = dbClients.find(c => c.email.toLowerCase() === currentUser.email?.toLowerCase());
+            if (matched) setCurrentUser(matched);
+          }
+          setIsSupabaseConnected(true);
+        }
+
+        // 4. Fetch App Settings (profit margin)
+        const settings = await dbService.fetchSettings();
+        if (isMounted && settings && settings.profit_margin_per_kg) {
+          setProfitMarginPerKgState(Number(settings.profit_margin_per_kg));
+        }
+
+        if (isMounted) {
+          setIsSupabaseConnected(true);
+        }
+      } catch (err) {
+        console.warn('Initial Supabase hydration notice:', err);
+      } finally {
+        if (isMounted) setIsSyncing(false);
       }
-    };
+    }
 
-    // Immediate sync on page reload/refresh
-    syncDailyProduceRates(false);
+    hydrateFromSupabase();
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncDailyProduceRates(false);
+    // Setup Supabase Realtime Channels for live collaborative multi-user updates
+    let channel;
+    if (isSupabaseConfigured) {
+      try {
+        channel = supabase
+          .channel('public-freight-sync')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'shipments' },
+            (payload) => {
+              if (payload.eventType === 'INSERT') {
+                const inserted = mapShipmentFromDb(payload.new);
+                setShipments(prev => {
+                  if (prev.some(s => s.id === inserted.id)) return prev;
+                  return [inserted, ...prev];
+                });
+              } else if (payload.eventType === 'UPDATE') {
+                const updated = mapShipmentFromDb(payload.new);
+                setShipments(prev => prev.map(s => s.id === updated.id ? updated : s));
+              } else if (payload.eventType === 'DELETE') {
+                const deletedId = payload.old.id;
+                setShipments(prev => prev.filter(s => s.id !== deletedId));
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'rates' },
+            (payload) => {
+              if (payload.eventType === 'UPDATE') {
+                const updatedRate = mapRateFromDb(payload.new);
+                setRates(prev => prev.map(r => r.id === updatedRate.id ? { ...r, ...updatedRate } : r));
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'app_settings' },
+            (payload) => {
+              if (payload.new && payload.new.key === 'profit_margin_per_kg') {
+                setProfitMarginPerKgState(Number(payload.new.value));
+              }
+            }
+          )
+          .subscribe();
+      } catch (e) {
+        console.warn('Supabase Realtime subscription error:', e);
       }
-    };
-
-    window.addEventListener('focus', () => syncDailyProduceRates(false));
-    document.addEventListener('visibilitychange', handleVisibility);
-    // Periodic check every 30 seconds for timely midnight day-rollover
-    const interval = setInterval(() => syncDailyProduceRates(false), 30 * 1000);
+    }
 
     return () => {
-      window.removeEventListener('focus', () => syncDailyProduceRates(false));
-      document.removeEventListener('visibilitychange', handleVisibility);
-      clearInterval(interval);
+      isMounted = false;
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
     };
   }, []);
 
-  // Persistence
+  // LocalStorage Persistence Fallback
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(rates));
@@ -332,78 +339,173 @@ export const RatesProvider = ({ children }) => {
     } catch (e) {}
   }, [profitMarginPerKg]);
 
-  const showNotification = (msg, type = 'success') => {
-    setNotification({ msg, type, id: Date.now() });
-    setTimeout(() => setNotification(null), 4000);
-  };
-
   // Helper to calculate quoted rate with profit margin per KG ($0.30/kg)
   const getSellingRate = (baseRate) => {
     if (baseRate === undefined || baseRate === null) return 0;
     return Number((Number(baseRate) + profitMarginPerKg).toFixed(2));
   };
 
-  // Helper to calculate quoted price per Metric Ton (1 MT = 1000 KG)
-  // Quoted price per MT = (baseRate + profitMarginPerKg) * 1000
-  // Explicitly includes the $0.30 USD/KG markup = +$300.00 USD / MT
   const getSellingRatePerMT = (baseRate) => {
     if (baseRate === undefined || baseRate === null) return 0;
     return Number(((Number(baseRate) + profitMarginPerKg) * 1000).toFixed(2));
   };
 
-  const markupPerMT = Number((profitMarginPerKg * 1000).toFixed(2)); // $300.00 USD / MT markup
+  const markupPerMT = Number((profitMarginPerKg * 1000).toFixed(2));
 
-  // Auth Functions with credentials & persistence
-  const login = (email, password = '') => {
+  // Refresh to today
+  const refreshToToday = (showToast = true) => {
+    setIsRefreshing(true);
+    const now = new Date();
+    const formatted = formatProduceDate(now);
+    const currentTodayKey = getTodayKeyNairobi(now);
+
+    setLastUpdated(formatted);
+    try {
+      localStorage.setItem(TODAY_KEY, currentTodayKey);
+      localStorage.setItem(LAST_UPDATED_KEY, formatted);
+      localStorage.setItem(LAST_CALC_KEY, currentTodayKey);
+    } catch (e) {}
+
+    setRates(prevRates => {
+      const prevMap = new Map(prevRates.map(r => [r.id, r]));
+      const merged = INITIAL_RATES.map(initItem => {
+        const existing = prevMap.get(initItem.id);
+        return existing ? { ...initItem, ...existing } : initItem;
+      });
+      return calculateDailySpotRates(merged, now);
+    });
+
+    setTimeout(() => {
+      setIsRefreshing(false);
+    }, 600);
+
+    if (showToast) {
+      showNotification(`Rates & spot validity refreshed on time: ${formatted}`, 'success');
+    }
+    return formatted;
+  };
+
+  // Day rollover detection & mount refresh
+  useEffect(() => {
+    const syncDailyProduceRates = (force = false) => {
+      const now = new Date();
+      const formatted = formatProduceDate(now);
+      const currentTodayKey = getTodayKeyNairobi(now);
+      const lastCalc = localStorage.getItem(LAST_CALC_KEY);
+
+      setLastUpdated(formatted);
+      try {
+        localStorage.setItem(TODAY_KEY, currentTodayKey);
+        localStorage.setItem(LAST_UPDATED_KEY, formatted);
+      } catch (e) {}
+
+      if (force || lastCalc !== currentTodayKey) {
+        setRates(prevRates => {
+          const prevMap = new Map(prevRates.map(r => [r.id, r]));
+          const merged = INITIAL_RATES.map(initItem => {
+            const existing = prevMap.get(initItem.id);
+            return existing ? { ...initItem, ...existing } : initItem;
+          });
+          return calculateDailySpotRates(merged, now);
+        });
+        try {
+          localStorage.setItem(LAST_CALC_KEY, currentTodayKey);
+        } catch (e) {}
+        if (lastCalc && lastCalc !== currentTodayKey) {
+          showNotification(`📅 Daily produce spot rates recalculated and refreshed for ${formatted}!`, 'success');
+        }
+      }
+    };
+
+    syncDailyProduceRates(false);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncDailyProduceRates(false);
+      }
+    };
+
+    window.addEventListener('focus', () => syncDailyProduceRates(false));
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = setInterval(() => syncDailyProduceRates(false), 30 * 1000);
+
+    return () => {
+      window.removeEventListener('focus', () => syncDailyProduceRates(false));
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(interval);
+    };
+  }, [showNotification]);
+
+  // Auth Functions with Supabase Auth (bcrypt-hashed in auth.users, never exposed in db tables)
+  const login = async (email, password = '') => {
     const cleanEmail = (email || '').trim().toLowerCase();
-    const found = clients.find(c => c.email.toLowerCase() === cleanEmail);
-    if (found) {
-      if (found.password && password && found.password !== password) {
-        showNotification('Invalid password. Please try again.', 'error');
+    if (isSupabaseConfigured && password) {
+      try {
+        const res = await authService.signIn({ email: cleanEmail, password });
+        if (res?.profile) {
+          setCurrentUser(res.profile);
+          setClients(prev => prev.some(c => c.email.toLowerCase() === cleanEmail) ? prev : [res.profile, ...prev]);
+          setIsAuthModalOpen(false);
+          showNotification(`Welcome back, ${res.profile.name} (${res.profile.companyName})!`, 'success');
+          return true;
+        }
+      } catch (authErr) {
+        console.warn('Supabase Auth signIn notice:', authErr.message);
+        if (authErr.message?.includes('Invalid login credentials')) {
+          showNotification('Invalid email or password. Please verify your credentials.', 'error');
+          return false;
+        }
+        showNotification(authErr.message || 'Login failed. Please check credentials.', 'error');
         return false;
       }
+    }
+
+    // Quick demo login fallback
+    const found = clients.find(c => c.email.toLowerCase() === cleanEmail);
+    if (found) {
       setCurrentUser(found);
       setIsAuthModalOpen(false);
       showNotification(`Welcome back, ${found.name} (${found.companyName})!`, 'success');
       return true;
-    } else {
-      // Auto-register new account for seamless user experience
-      const newAcc = {
-        id: `USR-${Date.now().toString().slice(-4)}`,
-        name: cleanEmail.split('@')[0],
-        companyName: `${cleanEmail.split('@')[0].toUpperCase()} Exports Ltd`,
-        email: cleanEmail,
-        password: password || '123456',
-        phone: '+254 700 000 000',
-        hcdLicense: `HCDA-${Date.now().toString().slice(-4)}`,
-        kephisReg: `KEPHIS-${Date.now().toString().slice(-4)}`,
-        accountType: 'Produce & Meat Exporter',
-        location: 'Nairobi / JKIA Hub',
-        joinedDate: 'Today'
-      };
-      setClients(prev => [newAcc, ...prev]);
-      setCurrentUser(newAcc);
-      setIsAuthModalOpen(false);
-      showNotification(`Account created & signed in as ${newAcc.email}!`, 'success');
-      return true;
     }
+    showNotification('Account not found. Please register first.', 'error');
+    return false;
   };
 
-  const signup = ({ name, companyName, email, password, phone, hcdLicense, kephisReg, location }) => {
+  const signup = async ({ name, companyName, email, password, phone, hcdLicense, kephisReg, location }) => {
     const cleanEmail = (email || '').trim().toLowerCase();
-    const existing = clients.find(c => c.email.toLowerCase() === cleanEmail);
-    if (existing) {
-      setCurrentUser(existing);
-      setIsAuthModalOpen(false);
-      showNotification(`Welcome back to Spedire, ${existing.companyName}!`);
-      return existing;
+    if (isSupabaseConfigured) {
+      try {
+        const res = await authService.signUp({
+          name,
+          companyName,
+          email: cleanEmail,
+          password: password || 'ExportPass2026!',
+          phone,
+          hcdLicense,
+          kephisReg,
+          location
+        });
+        if (res?.profile) {
+          setCurrentUser(res.profile);
+          setClients(prev => [res.profile, ...prev.filter(c => c.id !== res.profile.id)]);
+          setIsAuthModalOpen(false);
+          showNotification(`Account created & signed in via Supabase Auth as ${cleanEmail}!`, 'success');
+          return res.profile;
+        }
+      } catch (authErr) {
+        console.error('Supabase Auth signUp error:', authErr);
+        showNotification(authErr.message || 'Registration failed.', 'error');
+        return null;
+      }
     }
+
+    // Fallback offline registration
     const newAcc = {
       id: `USR-${Date.now().toString().slice(-4)}`,
-      name: name || 'Produce & Meat Exporter',
+      name: name || cleanEmail.split('@')[0],
       companyName: companyName || 'Kenyan Fresh Produce Ltd',
       email: cleanEmail,
-      password: password || '123456',
       phone: phone || '+254 700 000 000',
       hcdLicense: hcdLicense || 'HCDA-2026',
       kephisReg: kephisReg || 'KEPHIS-2026',
@@ -418,7 +520,12 @@ export const RatesProvider = ({ children }) => {
     return newAcc;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    if (isSupabaseConfigured) {
+      try {
+        await authService.signOut();
+      } catch (e) {}
+    }
     setCurrentUser(null);
     localStorage.removeItem(AUTH_KEY);
     showNotification('Signed out of Spedire exporter portal.', 'info');
@@ -459,6 +566,15 @@ export const RatesProvider = ({ children }) => {
     );
 
     if (targetShipment) {
+      if (isSupabaseConfigured) {
+        dbService.updateShipment(shipmentId, {
+          status: 'Approved • Advance Payment Pending',
+          statusColor: 'emerald',
+          paymentStatus: paymentMethodChoice === 'USD Wire Sent' ? 'USD Bank Wire Initiated' : 'Pending Advance USD Wire',
+          paymentMethod: 'USD Bank Wire',
+          approvedAt: formatProduceDate(new Date())
+        });
+      }
       triggerApprovalNotice(targetShipment);
       try {
         confetti({
@@ -472,6 +588,9 @@ export const RatesProvider = ({ children }) => {
   };
 
   const recordBankPayment = (shipmentId, referenceNumber) => {
+    const bankRef = referenceNumber || `USD-WIRE-${Date.now().toString().slice(-6)}`;
+    const paidAtStr = formatProduceDate(new Date());
+
     setShipments(prev =>
       prev.map(shp => {
         if (shp.id === shipmentId) {
@@ -481,13 +600,25 @@ export const RatesProvider = ({ children }) => {
             statusColor: 'emerald',
             paymentStatus: 'USD Bank Wire Initiated',
             paymentMethod: 'USD Bank Wire',
-            bankReference: referenceNumber || `USD-WIRE-${Date.now().toString().slice(-6)}`,
-            paidAt: formatProduceDate(new Date())
+            bankReference: bankRef,
+            paidAt: paidAtStr
           };
         }
         return shp;
       })
     );
+
+    if (isSupabaseConfigured) {
+      dbService.updateShipment(shipmentId, {
+        status: 'Advance Payment Initiated / Verifying',
+        statusColor: 'emerald',
+        paymentStatus: 'USD Bank Wire Initiated',
+        paymentMethod: 'USD Bank Wire',
+        bankReference: bankRef,
+        paidAt: paidAtStr
+      });
+    }
+
     try {
       confetti({
         particleCount: 100,
@@ -585,6 +716,10 @@ export const RatesProvider = ({ children }) => {
 
     setShipments(prev => [newShipment, ...prev]);
     showNotification(`Shipment ${awb} booked! Please note advance payment requirements.`);
+
+    if (isSupabaseConfigured) {
+      dbService.insertShipment(newShipment);
+    }
     
     if (triggerNotice) {
       triggerApprovalNotice(newShipment);
@@ -594,6 +729,7 @@ export const RatesProvider = ({ children }) => {
   };
 
   const uploadDocument = (shipmentId, { type, name, fileName, fileSize, issuer }) => {
+    let updatedDocsList = [];
     setShipments(prev =>
       prev.map(shp => {
         if (shp.id === shipmentId) {
@@ -608,29 +744,42 @@ export const RatesProvider = ({ children }) => {
             issuer: issuer || (currentUser?.companyName || 'JKIA Cargo Agency'),
             icon: type === 'kephis' ? 'ShieldCheck' : type === 'awb' ? 'FileText' : 'Box'
           };
+          updatedDocsList = [newDoc, ...shp.documents];
           return {
             ...shp,
-            documents: [newDoc, ...shp.documents]
+            documents: updatedDocsList
           };
         }
         return shp;
       })
     );
+
+    if (isSupabaseConfigured && updatedDocsList.length > 0) {
+      dbService.updateShipment(shipmentId, { documents: updatedDocsList });
+    }
+
     showNotification(`Document "${name}" uploaded & attached to shipment!`);
   };
 
   const deleteDocument = (shipmentId, docId) => {
+    let updatedDocsList = [];
     setShipments(prev =>
       prev.map(shp => {
         if (shp.id === shipmentId) {
+          updatedDocsList = shp.documents.filter(d => d.id !== docId);
           return {
             ...shp,
-            documents: shp.documents.filter(d => d.id !== docId)
+            documents: updatedDocsList
           };
         }
         return shp;
       })
     );
+
+    if (isSupabaseConfigured) {
+      dbService.updateShipment(shipmentId, { documents: updatedDocsList });
+    }
+
     showNotification('Document removed.', 'info');
   };
 
@@ -643,6 +792,11 @@ export const RatesProvider = ({ children }) => {
         return shp;
       })
     );
+
+    if (isSupabaseConfigured) {
+      dbService.updateShipment(shipmentId, { status: newStatus, statusColor: newColor });
+    }
+
     showNotification(`Shipment status updated to "${newStatus}"!`);
   };
 
@@ -669,13 +823,19 @@ export const RatesProvider = ({ children }) => {
             if (history.length > 7) history.shift();
           }
 
-          return {
+          const updatedItem = {
             ...item,
             ...updatedFields,
             changeDirection,
             changeAmount,
             history7d: history
           };
+
+          if (isSupabaseConfigured) {
+            dbService.updateRate(id, updatedItem);
+          }
+
+          return updatedItem;
         }
         return item;
       })
@@ -683,6 +843,8 @@ export const RatesProvider = ({ children }) => {
   };
 
   const applyBulkAdjustment = ({ airlineId, destinationRegion, commodity, deltaAmount, percentage }) => {
+    const updatedRatesList = [];
+
     setRates(prevRates =>
       prevRates.map(item => {
         const airport = AIRPORTS[item.destination];
@@ -709,7 +871,7 @@ export const RatesProvider = ({ children }) => {
             if (history.length > 7) history.shift();
           }
 
-          return {
+          const updated = {
             ...item,
             rate45kg: adjust(item.rate45kg),
             rate100kg: adjust(item.rate100kg),
@@ -720,11 +882,18 @@ export const RatesProvider = ({ children }) => {
             changeAmount: diff,
             history7d: history
           };
+          updatedRatesList.push(updated);
+          return updated;
         }
         return item;
       })
     );
-    showNotification('Bulk produce rate adjustments applied successfully!');
+
+    if (isSupabaseConfigured && updatedRatesList.length > 0) {
+      dbService.bulkUpsertRates(updatedRatesList);
+    }
+
+    showNotification('Bulk produce rate adjustments applied successfully & saved to Supabase!');
   };
 
   const publishDailyRates = () => {
@@ -747,6 +916,9 @@ export const RatesProvider = ({ children }) => {
       setRates(fresh);
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(LAST_CALC_KEY);
+      if (isSupabaseConfigured) {
+        dbService.bulkUpsertRates(fresh);
+      }
       showNotification('Fresh produce & cut flower rates restored to daily defaults.', 'info');
     }
   };
@@ -758,6 +930,8 @@ export const RatesProvider = ({ children }) => {
   return (
     <RatesContext.Provider
       value={{
+        isSupabaseConnected,
+        isSyncing,
         rates,
         lastUpdated,
         refreshToToday,

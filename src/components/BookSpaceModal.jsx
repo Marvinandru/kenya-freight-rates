@@ -339,11 +339,11 @@ export const BookSpaceModal = () => {
 
             <div className="p-3 bg-slate-900/90 rounded-xl border border-slate-800/80 space-y-1.5 font-mono text-[11px]">
               <div className="flex justify-between text-slate-300">
-                <span>1. KAA Handling Fees ($0.08 × price/kg):</span>
+                <span>1. JKIA Handling Fees ($0.08 × price/kg):</span>
                 <span className="text-white font-semibold">{formatPrice(produceCost.kaaHandling)}</span>
               </div>
               <div className="flex justify-between text-slate-300">
-                <span>2. Board Fee (HCDA/Board fixed fee):</span>
+                <span>2. AWB & Board Fee (Air Waybill & HCDA fixed fee):</span>
                 <span className="text-white font-semibold">{formatPrice(produceCost.boardFee)}</span>
               </div>
               <div className="flex justify-between text-slate-300">

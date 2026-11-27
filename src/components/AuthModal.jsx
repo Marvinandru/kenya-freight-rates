@@ -35,23 +35,38 @@ export const AuthModal = () => {
   const [hcdLicense, setHcdLicense] = useState('');
   const [kephisReg, setKephisReg] = useState('');
   const [location, setLocation] = useState('Nairobi, Kenya');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isAuthModalOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (authMode === 'login') {
       if (!email.trim()) {
         alert('Please enter your email address');
         return;
       }
-      login(email, password);
+      setIsSubmitting(true);
+      try {
+        await login(email, password);
+      } finally {
+        setIsSubmitting(false);
+      }
     } else {
       if (!email.trim() || !companyName.trim()) {
         alert('Please fill in required fields (Company Name and Email)');
         return;
       }
-      signup({ name, companyName, email, password, phone, hcdLicense, kephisReg, location });
+      if (password && password.length < 6) {
+        alert('Password must be at least 6 characters for Supabase Auth security.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await signup({ name, companyName, email, password, phone, hcdLicense, kephisReg, location });
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -213,11 +228,28 @@ export const AuthModal = () => {
             </div>
           </div>
 
+          <div className="flex items-center gap-1.5 px-3 py-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-[11px] text-emerald-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              <strong>Supabase Auth Protected:</strong> Passwords are encrypted with bcrypt in <code className="text-emerald-200 font-mono">auth.users</code>. Passwords are never stored in database tables.
+            </span>
+          </div>
+
           <button
             type="submit"
-            className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/25 transition-all text-xs"
+            disabled={isSubmitting}
+            className={`w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/25 transition-all text-xs flex items-center justify-center gap-2 ${
+              isSubmitting ? 'opacity-70 cursor-not-allowed' : 'active:scale-98'
+            }`}
           >
-            {authMode === 'login' ? 'Sign In & Access Spedire Portal' : 'Register & Create Spedire Account'}
+            {isSubmitting ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                <span>Authenticating with Supabase...</span>
+              </>
+            ) : (
+              <span>{authMode === 'login' ? 'Sign In & Access Spedire Portal' : 'Register & Create Spedire Account'}</span>
+            )}
           </button>
         </form>
 

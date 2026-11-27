@@ -287,7 +287,7 @@ Available Flight Space: ${bestQuote.spaceAvailableMT} MT Hold Space Left
 Quoted Rate (+1000kg MT): $${bestQuote.quotedRatePerMT.toLocaleString()}/MT ($${bestQuote.quotedRatePerKg.toFixed(2)}/kg)
 Base Airfreight: $${bestQuote.totalBaseFreight.toFixed(2)}
 Fuel Surcharge (FSC): $${bestQuote.totalFuel.toFixed(2)}
-Local Handling & Taxes: $${bestQuote.feeBreakdown.total.toFixed(2)} (KAA Handling: $${bestQuote.feeBreakdown.kaaHandling}, Board Fee: $${bestQuote.feeBreakdown.boardFee}, Security SCC: $${bestQuote.feeBreakdown.securityScc}, 16% VAT: $${bestQuote.feeBreakdown.vat16})
+Local Handling & Taxes: $${bestQuote.feeBreakdown.total.toFixed(2)} (JKIA Handling: $${bestQuote.feeBreakdown.kaaHandling}, AWB & Board Fee: $${bestQuote.feeBreakdown.boardFee}, Security SCC: $${bestQuote.feeBreakdown.securityScc}, 16% VAT: $${bestQuote.feeBreakdown.vat16})
 ESTIMATED ALL-IN TOTAL: $${bestQuote.grandTotalUSD.toLocaleString()} ($${bestQuote.effectiveAllInPerKg}/kg)
 Payment: 100% Advance Payment via USD Bank Wire
 Notice: Bookings assured with 3 days advance confirmation`;
@@ -825,11 +825,11 @@ Notice: Bookings assured with 3 days advance confirmation`;
                           <span className="text-slate-200">{formatPrice(carrier.totalFuel)}</span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block text-[10px]">1. KAA Handling:</span>
+                          <span className="text-slate-500 block text-[10px]">1. JKIA Handling:</span>
                           <span className="text-slate-200">{formatPrice(carrier.feeBreakdown?.kaaHandling)}</span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block text-[10px]">2. Board Fee:</span>
+                          <span className="text-slate-500 block text-[10px]">2. AWB & Board Fee:</span>
                           <span className="text-slate-200">{formatPrice(carrier.feeBreakdown?.boardFee)}</span>
                         </div>
                         <div>

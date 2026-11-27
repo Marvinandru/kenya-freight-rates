@@ -21,11 +21,13 @@ import {
   ShieldCheck,
   CheckCircle2,
   CreditCard,
-  Calendar
+  Calendar,
+  Database
 } from 'lucide-react';
 
 export const AdminManager = () => {
   const { 
+    isSupabaseConnected,
     isAdminOpen, 
     setIsAdminOpen, 
     rates, 
@@ -87,6 +89,14 @@ export const AdminManager = () => {
                 Spedire Produce & Freight Admin Console
                 <span className="text-[11px] font-mono font-normal bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded">
                   Admin Margin: +${profitMarginPerKg.toFixed(2)}/kg
+                </span>
+                <span className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded flex items-center gap-1 border ${
+                  isSupabaseConnected 
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' 
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}>
+                  <Database className="w-3 h-3 text-emerald-400" />
+                  {isSupabaseConnected ? 'Supabase DB Live' : 'Local Fallback'}
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
