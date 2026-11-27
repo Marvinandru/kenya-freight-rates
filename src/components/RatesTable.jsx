@@ -11,8 +11,7 @@ import {
   Calculator, 
   Info, 
   ExternalLink, 
-  Clock, 
-  Sparkles,
+  Clock,
   ChevronDown,
   ChevronUp,
   AlertCircle,
@@ -227,7 +226,7 @@ export const RatesTable = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Regulatory, terminal & carrier surcharges monitored today with profit margin strictly maintained
+              Live regulatory, terminal and carrier surcharges monitored at JKIA
             </p>
           </div>
         </div>
@@ -244,9 +243,6 @@ export const RatesTable = () => {
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 flex items-center gap-1" title="KAA handling + 16% VAT">
             🏗️ <strong className="text-white">JKIA Handling:</strong> <span className="text-emerald-300 font-semibold">$0.08 × price/kg (+16% VAT)</span>
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold flex items-center gap-1">
-            💼 <span>Margin: +${profitMarginPerKg.toFixed(2)}/kg ($300/MT)</span>
           </span>
         </div>
       </div>
@@ -464,72 +460,8 @@ export const RatesTable = () => {
           </div>
         </div>
 
-        {/* Quick Route & Corridor Chips */}
-        <div className="mt-3 pt-3 border-t border-slate-800/60 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-[11px] font-semibold text-slate-400 mr-1 flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-emerald-400" /> Quick Hubs:
-          </span>
-          <button
-            onClick={() => { setSelectedCommodity('flowers'); setSelectedDestination('all'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedCommodity === 'flowers' && selectedDestination === 'all'
-                ? 'bg-rose-600 text-white font-semibold shadow-sm'
-                : 'bg-slate-900 text-rose-300 hover:bg-slate-800 border border-rose-500/30'
-            }`}
-          >
-            <span>🌹 All Flower Routes</span>
-          </button>
-          <button
-            onClick={() => { setSelectedDestination('BZV'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedDestination === 'BZV' && selectedCommodity === 'all'
-                ? 'bg-emerald-500 text-white font-semibold'
-                : 'bg-slate-900 text-slate-200 hover:bg-slate-800 border border-slate-700'
-            }`}
-          >
-            <span>🇨🇬 Congo Brazzaville (BZV)</span>
-          </button>
-          <button
-            onClick={() => { setSelectedCommodity('flowers'); setSelectedDestination('BZV'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedCommodity === 'flowers' && selectedDestination === 'BZV'
-                ? 'bg-rose-600 text-white font-semibold'
-                : 'bg-slate-900 text-rose-300 hover:bg-slate-800 border border-slate-700'
-            }`}
-          >
-            <span>🌹 Flowers ➔ Congo (BZV)</span>
-          </button>
-          <button
-            onClick={() => { setSelectedCommodity('flowers'); setSelectedDestination('AMS'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedCommodity === 'flowers' && selectedDestination === 'AMS'
-                ? 'bg-rose-600 text-white font-semibold'
-                : 'bg-slate-900 text-rose-300 hover:bg-slate-800 border border-slate-700'
-            }`}
-          >
-            <span>🌹 Flowers ➔ Amsterdam (AMS)</span>
-          </button>
-          <button
-            onClick={() => { setSelectedCommodity('meat'); setSelectedDestination('KWI'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedCommodity === 'meat' && selectedDestination === 'KWI'
-                ? 'bg-amber-500 text-white font-semibold'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
-            }`}
-          >
-            <span>🥩 Meat ➔ Kuwait (KWI)</span>
-          </button>
-          <button
-            onClick={() => { setSelectedCommodity('seafood'); setSelectedDestination('DXB'); setSelectedRegion('all'); }}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedCommodity === 'seafood' && selectedDestination === 'DXB'
-                ? 'bg-sky-500 text-white font-semibold'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
-            }`}
-          >
-            <span>🦞 Sea Food ➔ Dubai (DXB)</span>
-          </button>
-          {(selectedCommodity !== 'all' || selectedDestination !== 'all' || selectedRegion !== 'all' || selectedAirline !== 'all' || searchQuery) && (
+        {(selectedCommodity !== 'all' || selectedDestination !== 'all' || selectedRegion !== 'all' || selectedAirline !== 'all' || searchQuery) && (
+          <div className="mt-3 pt-2.5 border-t border-slate-800/60 flex justify-end">
             <button
               onClick={() => {
                 setSelectedCommodity('all');
@@ -538,12 +470,12 @@ export const RatesTable = () => {
                 setSelectedAirline('all');
                 setSearchQuery('');
               }}
-              className="text-[11px] text-emerald-400 hover:text-emerald-300 underline ml-auto font-medium"
+              className="text-[11px] text-emerald-400 hover:text-emerald-300 underline font-medium"
             >
               Reset Filters
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Rates Table Container */}
